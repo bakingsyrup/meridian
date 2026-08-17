@@ -421,15 +421,30 @@ export function updatePnlAndCheckExits(position_address, positionData, mgmtConfi
   // ── Low yield (only after position has had time to accumulate fees) ───
   const { age_minutes } = positionData;
   const minAgeForYieldCheck = mgmtConfig.minAgeBeforeYieldCheck ?? 60;
+  // NOTE: Original exit check used fee_per_tvl_24h < mgmtConfig.minFeePerTvl24h
+  // // if (
+  // //   fee_per_tvl_24h != null &&
+  // //   mgmtConfig.minFeePerTvl24h != null &&
+  // //   fee_per_tvl_24h < mgmtConfig.minFeePerTvl24h &&
+  // //   (age_minutes == null || age_minutes >= minAgeForYieldCheck)
+  // // ) {
+  // //   return {
+  // //     action: "LOW_YIELD",
+  // //     reason: `Low yield: fee/TVL ${fee_per_tvl_24h.toFixed(2)}% < min ${mgmtConfig.minFeePerTvl24h}% (age: ${age_minutes ?? "?"}m)`,
+  // //   };
+  // // }
+
+  // Harmonized Exit Check using fee_active_tvl_ratio (default 3.0%)
+  const exitMinFeeRatio = mgmtConfig.exitMinFeeActiveTvlRatio ?? mgmtConfig.minFeeActiveTvlRatio ?? 3.0;
+  const currentFeeRatio = positionData.fee_active_tvl_ratio ?? (fee_per_tvl_24h != null ? fee_per_tvl_24h / 6 : null);
   if (
-    fee_per_tvl_24h != null &&
-    mgmtConfig.minFeePerTvl24h != null &&
-    fee_per_tvl_24h < mgmtConfig.minFeePerTvl24h &&
+    currentFeeRatio != null &&
+    currentFeeRatio < exitMinFeeRatio &&
     (age_minutes == null || age_minutes >= minAgeForYieldCheck)
   ) {
     return {
       action: "LOW_YIELD",
-      reason: `Low yield: fee/TVL ${fee_per_tvl_24h.toFixed(2)}% < min ${mgmtConfig.minFeePerTvl24h}% (age: ${age_minutes ?? "?"}m)`,
+      reason: `Low yield: Fees/Active TVL ${currentFeeRatio.toFixed(2)}% < min ${exitMinFeeRatio}% (age: ${age_minutes ?? "?"}m)`,
     };
   }
 

@@ -932,12 +932,24 @@ function getDeterministicCloseRule(position, managementConfig) {
   ) {
     return { action: "CLOSE", rule: 4, reason: "OOR" };
   }
+  // NOTE: Original exit rule used position.fee_per_tvl_24h < managementConfig.minFeePerTvl24h
+  // // if (
+  // //   position.fee_per_tvl_24h != null &&
+  // //   position.fee_per_tvl_24h < managementConfig.minFeePerTvl24h &&
+  // //   (position.age_minutes ?? 0) >= 60
+  // // ) {
+  // //   return { action: "CLOSE", rule: 5, reason: "low yield" };
+  // // }
+
+  // Harmonized Rule 5 Exit Check using fee_active_tvl_ratio (default 3.0%)
+  const exitMinFeeRatio = managementConfig.exitMinFeeActiveTvlRatio ?? managementConfig.minFeeActiveTvlRatio ?? 3.0;
+  const currentFeeRatio = position.fee_active_tvl_ratio ?? (position.fee_per_tvl_24h != null ? position.fee_per_tvl_24h / 6 : null);
   if (
-    position.fee_per_tvl_24h != null &&
-    position.fee_per_tvl_24h < managementConfig.minFeePerTvl24h &&
-    (position.age_minutes ?? 0) >= 60
+    currentFeeRatio != null &&
+    currentFeeRatio < exitMinFeeRatio &&
+    (position.age_minutes ?? 0) >= (managementConfig.minAgeBeforeYieldCheck ?? 60)
   ) {
-    return { action: "CLOSE", rule: 5, reason: "low yield" };
+    return { action: "CLOSE", rule: 5, reason: `Low yield: Fees/Active TVL ${currentFeeRatio.toFixed(2)}% < min ${exitMinFeeRatio}%` };
   }
   return null;
 }
