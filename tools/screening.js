@@ -5,6 +5,7 @@ import { log } from "../logger.js";
 import { isBaseMintOnCooldown, isPoolOnCooldown } from "../pool-memory.js";
 import { confirmIndicatorPreset } from "./chart-indicators.js";
 import { getAgentMeridianBase, getAgentMeridianHeaders } from "./agent-meridian.js";
+import { getTokenInfo } from "./token.js";
 
 const DATAPI_JUP = "https://datapi.jup.ag/v1";
 
@@ -676,6 +677,32 @@ export async function getTopCandidates({ limit = 10 } = {}) {
     });
     eligible.splice(0, eligible.length, ...filtered);
     if (eligible.length < before) log("dev_blocklist", `Filtered ${before - eligible.length} pool(s) via dev blocklist`);
+  }
+
+  // Bot-holder concentration check — filter pools exceeding maxBotHoldersPct
+  const maxBotHoldersPct = config.screening.maxBotHoldersPct;
+  if (maxBotHoldersPct != null && eligible.length > 0) {
+    const before = eligible.length;
+    const auditedEligible = await Promise.all(
+      eligible.map(async (p) => {
+        if (!p.base?.mint) return p;
+        try {
+          const tiResult = await getTokenInfo({ query: p.base.mint }).catch(() => null);
+          const botPct = tiResult?.results?.[0]?.audit?.bot_holders_pct;
+          if (botPct != null && Number(botPct) > maxBotHoldersPct) {
+            log("screening", `Bot-holder filter: dropped ${p.name} — bots ${botPct}% > ${maxBotHoldersPct}%`);
+            pushFilteredReason(filteredOut, p, `bot holders ${botPct}% > ${maxBotHoldersPct}%`);
+            return null;
+          }
+        } catch {
+          // Keep pool if audit fetch fails
+        }
+        return p;
+      })
+    );
+    const filtered = auditedEligible.filter(Boolean);
+    eligible.splice(0, eligible.length, ...filtered);
+    if (eligible.length < before) log("screening", `Filtered ${before - eligible.length} pool(s) via bot holder filter (> ${maxBotHoldersPct}%)`);
   }
 
   if (config.indicators.enabled && eligible.length > 0) {

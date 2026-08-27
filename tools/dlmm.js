@@ -1502,6 +1502,7 @@ export async function closePosition({ position_address, reason }) {
   }
 
   const tracked = getTrackedPosition(position_address);
+  let preCloseCachedPos = _positionsCache?.positions?.find((p) => p.position === position_address);
 
   try {
     log("close", `Closing position: ${position_address}`);
@@ -1645,6 +1646,24 @@ export async function closePosition({ position_address, reason }) {
           }
         } catch (e) {
           log("close_warn", `Relay closed PnL fetch failed: ${e.message}`);
+        }
+        if (finalValueUsd === 0) {
+          const cachedPos = preCloseCachedPos || _positionsCache?.positions?.find((p) => p.position === position_address);
+          if (cachedPos) {
+            pnlTrueUsd    = cachedPos.pnl_true_usd ?? (config.management.solMode ? 0 : cachedPos.pnl_usd) ?? 0;
+            pnlUsd        = config.management.solMode ? (cachedPos.pnl_usd ?? 0) : pnlTrueUsd;
+            pnlPct        = cachedPos.pnl_pct ?? 0;
+            feesUsd       = (cachedPos.collected_fees_true_usd || 0) + (cachedPos.unclaimed_fees_true_usd || 0) || (cachedPos.unclaimed_fees_usd || 0);
+            initialUsd    = tracked?.initial_value_usd || 0;
+            if (initialUsd > 0) {
+              finalValueUsd = Math.max(0, initialUsd + pnlTrueUsd - feesUsd);
+              if (!config.management.solMode) pnlPct = (pnlTrueUsd / initialUsd) * 100;
+            } else {
+              finalValueUsd = cachedPos.total_value_true_usd ?? cachedPos.total_value_usd ?? 0;
+              initialUsd = Math.max(0, finalValueUsd + feesUsd - pnlTrueUsd);
+            }
+            log("close_warn", `Using pre-close cached PnL fallback for relay close (${pnlPct.toFixed(2)}%) because closed API has not settled yet`);
+          }
         }
 
         const closeBaseMint = livePosition?.base_mint || pool.lbPair.tokenXMint.toString();
@@ -1934,13 +1953,13 @@ export async function closePosition({ position_address, reason }) {
       }
       // Fallback to pre-close cache snapshot if closed API had no data
       if (finalValueUsd === 0) {
-        const cachedPos = _positionsCache?.positions?.find(p => p.position === position_address);
+        const cachedPos = preCloseCachedPos || _positionsCache?.positions?.find(p => p.position === position_address);
         if (cachedPos) {
           pnlTrueUsd    = cachedPos.pnl_true_usd ?? (config.management.solMode ? 0 : cachedPos.pnl_usd) ?? 0;
           pnlUsd        = config.management.solMode ? (cachedPos.pnl_usd ?? 0) : pnlTrueUsd;
           pnlPct        = cachedPos.pnl_pct   ?? 0;
           feesUsd       = (cachedPos.collected_fees_true_usd || 0) + (cachedPos.unclaimed_fees_true_usd || 0);
-          initialUsd    = tracked.initial_value_usd || 0;
+          initialUsd    = tracked?.initial_value_usd || 0;
           if (initialUsd > 0) {
             // Keep fallback internally consistent using USD-only cached metrics.
             finalValueUsd = Math.max(0, initialUsd + pnlTrueUsd - feesUsd);
@@ -1949,7 +1968,7 @@ export async function closePosition({ position_address, reason }) {
             finalValueUsd = cachedPos.total_value_true_usd ?? cachedPos.total_value_usd ?? 0;
             initialUsd = Math.max(0, finalValueUsd + feesUsd - pnlTrueUsd);
           }
-          log("close_warn", `Using cached pnl fallback because closed API has not settled yet`);
+          log("close_warn", `Using pre-close cached pnl fallback (${pnlPct.toFixed(2)}%) because closed API has not settled yet`);
         }
       }
 

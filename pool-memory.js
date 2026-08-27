@@ -53,6 +53,7 @@ function isAdjustedWinRateExcludedReason(reason) {
 
 function isFeeGeneratingDeploy(deploy) {
   const minFeeEarnedPct = Number(config.management.repeatDeployCooldownMinFeeEarnedPct ?? 0);
+  if (minFeeEarnedPct === 0) return true;
   const feeEarnedPct = Number(deploy.fee_earned_pct ?? 0);
   const feesUsd = Number(deploy.fees_earned_usd ?? 0);
   const feesSol = Number(deploy.fees_earned_sol ?? 0);
@@ -198,14 +199,21 @@ export function recordPoolDeploy(poolAddress, deployData) {
     const cooldownHours = Math.max(0, Number(config.management.repeatDeployCooldownHours ?? 12));
     const rawScope = String(config.management.repeatDeployCooldownScope || "token").toLowerCase();
     const scope = ["pool", "token", "both"].includes(rawScope) ? rawScope : "token";
+    const onlyOnLoss = Boolean(config.management.repeatDeployCooldownOnlyOnLoss ?? false);
     const recentRepeatDeploys = entry.deploys.slice(-triggerCount);
     const repeatedFeeGeneratingDeploys =
       cooldownHours > 0 &&
       recentRepeatDeploys.length >= triggerCount &&
-      recentRepeatDeploys.every((d) => d.pnl_pct != null && isFeeGeneratingDeploy(d));
+      recentRepeatDeploys.every((d) => {
+        if (d.pnl_pct == null) return false;
+        if (onlyOnLoss) return d.pnl_pct < 0;
+        return isFeeGeneratingDeploy(d);
+      });
 
     if (repeatedFeeGeneratingDeploys) {
-      const reason = `repeat fee-generating deploys (${triggerCount}x)`;
+      const reason = onlyOnLoss
+        ? `repeat loss deploys (${triggerCount}x)`
+        : `repeat fee-generating deploys (${triggerCount}x)`;
       if (scope === "pool" || scope === "both" || !entry.base_mint) {
         const poolCooldownUntil = setPoolCooldown(entry, cooldownHours, reason);
         log("pool-memory", `Cooldown set for ${entry.name} until ${poolCooldownUntil} (${reason})`);

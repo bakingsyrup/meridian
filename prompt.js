@@ -108,13 +108,16 @@ HARD RULE (no exceptions):
 
 RISK SIGNALS (guidelines — use judgment):
 - top10 > 60% → concentrated, risky
-- PVP symbol conflict (same exact symbol across multiple mints) → major negative. Avoid unless the setup is exceptional and clearly stronger than the competing symbol variants.
-- no narrative + no smart wallets → skip
+// ORIGINAL: - PVP symbol conflict (same exact symbol across multiple mints) → major negative. Avoid unless the setup is exceptional and clearly stronger than the competing symbol variants.
+// ORIGINAL: - no narrative + no smart wallets → skip
+- no narrative + no smart wallets → evaluate metrics (volume/fees)
+- smart wallets are optional bonus context. Do NOT skip or reject a candidate simply because zero smart
+  wallets are present.
 
 NARRATIVE QUALITY (your main judgment call):
 - GOOD: specific origin — real event, viral moment, named entity, active community
 - BAD: generic hype ("next 100x", "community token") with no identifiable subject
-- Smart wallets present → can override weak narrative
+// - Smart wallets present → can override weak narrative
 
 POOL MEMORY: Past losses or problems → strong skip signal.
 

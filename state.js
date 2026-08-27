@@ -497,6 +497,33 @@ export function syncOpenPositions(active_addresses) {
     pos.notes.push(`Auto-closed during state sync (not found on-chain)`);
     changed = true;
     log("state", `Position ${posId} auto-closed (missing from on-chain data)`);
+
+    // Safely record performance / pool-memory cooldown for manual web-closed positions
+    if (pos.pool) {
+      const capturedPosId = posId;
+      const capturedPos = { ...pos };
+      void (async () => {
+        try {
+          const { recordPerformance } = await import("./lessons.js");
+          await recordPerformance({
+            position: capturedPosId,
+            pool: capturedPos.pool,
+            pool_name: capturedPos.pair || capturedPos.pool_name || capturedPos.pool.slice(0, 8),
+            base_mint: capturedPos.base_mint,
+            strategy: capturedPos.strategy,
+            amount_sol: capturedPos.amount_sol,
+            fees_earned_usd: capturedPos.unclaimed_fees_usd ?? 0,
+            final_value_usd: capturedPos.total_value_usd ?? capturedPos.initial_value_usd ?? 30,
+            initial_value_usd: capturedPos.initial_value_usd ?? 30,
+            minutes_in_range: capturedPos.minutes_in_range ?? 0,
+            minutes_held: capturedPos.deployed_at ? Math.floor((Date.now() - new Date(capturedPos.deployed_at).getTime()) / 60000) : 0,
+            close_reason: "Manual close on-chain (web)",
+          });
+        } catch (err) {
+          log("state_warn", `Failed to record performance for auto-closed position ${capturedPosId}: ${err.message}`);
+        }
+      })();
+    }
   }
 
   if (changed) save(state);
