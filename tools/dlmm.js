@@ -1,4 +1,5 @@
 import {
+  ComputeBudgetProgram,
   Connection,
   Keypair,
   PublicKey,
@@ -96,6 +97,70 @@ function getWallet() {
     log("init", `Wallet: ${_wallet.publicKey.toString()}`);
   }
   return _wallet;
+}
+
+export async function getHeliusPriorityFeeMicroLamports(accountKeys = []) {
+  if (!config.management.priorityFeeEnabled) return 0;
+  const maxMicro = config.management.priorityFeeMaxMicroLamports || 1000000;
+  const fallback = config.management.priorityFeeFallbackMicroLamports || 200000;
+  const level = config.management.priorityFeeLevel || "High";
+
+  try {
+    const rpcUrl = process.env.RPC_URL;
+    if (!rpcUrl) return fallback;
+
+    const body = {
+      jsonrpc: "2.0",
+      id: "priority-fee-est",
+      method: "getPriorityFeeEstimate",
+      params: [
+        {
+          accountKeys: accountKeys.filter(Boolean).map(String),
+          options: { priorityLevel: level },
+        },
+      ],
+    };
+
+    const res = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      log("dlmm_warn", `Priority fee estimate HTTP status ${res.status}, using fallback ${fallback} microLamports`);
+      return fallback;
+    }
+
+    const data = await res.json();
+    const est = data?.result?.priorityFeeEstimate;
+    if (typeof est === "number" && est > 0) {
+      const clamped = Math.min(Math.max(Math.round(est), 10000), maxMicro);
+      log("close", `Dynamic Helius priority fee estimate (${level}): ${clamped} microLamports (~${(clamped / 1e9).toFixed(6)} SOL/CU)`);
+      return clamped;
+    }
+    return fallback;
+  } catch (e) {
+    log("dlmm_warn", `Failed to estimate Helius priority fee: ${e.message}; using fallback ${fallback}`);
+    return fallback;
+  }
+}
+
+export function applyPriorityFeeToTx(tx, microLamports) {
+  if (!tx || !microLamports || microLamports <= 0) return tx;
+  if (tx instanceof VersionedTransaction) {
+    return tx;
+  }
+  const COMPUTE_BUDGET_ID = ComputeBudgetProgram.programId.toString();
+  const alreadyHasPriority = tx.instructions.some(
+    (ix) => ix.programId.toString() === COMPUTE_BUDGET_ID && ix.data?.[0] === 3
+  );
+  if (!alreadyHasPriority) {
+    tx.instructions.unshift(
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: Math.round(microLamports) })
+    );
+  }
+  return tx;
 }
 
 function shouldUseLpAgentRelay() {
@@ -1786,6 +1851,8 @@ export async function closePosition({ position_address, reason }) {
     const claimTxHashes = [];
     const closeTxHashes = [];
 
+    const priorityFeeMicro = await getHeliusPriorityFeeMicroLamports([poolAddress, position_address]);
+
     // ─── Step 1: Claim Fees (to clear account state) ───────────
     const recentlyClaimed = tracked?.last_claim_at && (Date.now() - new Date(tracked.last_claim_at).getTime()) < 60_000;
     try {
@@ -1800,6 +1867,7 @@ export async function closePosition({ position_address, reason }) {
         });
         if (claimTxs && claimTxs.length > 0) {
           for (const tx of claimTxs) {
+            applyPriorityFeeToTx(tx, priorityFeeMicro);
             const claimHash = await sendAndConfirmTransaction(getConnection(), tx, [wallet]);
             claimTxHashes.push(claimHash);
           }
@@ -1839,6 +1907,7 @@ export async function closePosition({ position_address, reason }) {
       });
 
       for (const tx of Array.isArray(closeTx) ? closeTx : [closeTx]) {
+        applyPriorityFeeToTx(tx, priorityFeeMicro);
         const txHash = await sendAndConfirmTransaction(getConnection(), tx, [wallet]);
         closeTxHashes.push(txHash);
       }
@@ -1848,6 +1917,7 @@ export async function closePosition({ position_address, reason }) {
         owner: wallet.publicKey,
         position: { publicKey: positionPubKey },
       });
+      applyPriorityFeeToTx(closeTx, priorityFeeMicro);
       const txHash = await sendAndConfirmTransaction(getConnection(), closeTx, [wallet]);
       closeTxHashes.push(txHash);
     }

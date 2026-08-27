@@ -132,6 +132,11 @@ export const config = {
     pnlSanityMaxDiffPct:   u.pnlSanityMaxDiffPct   ?? 5,    // max allowed diff between reported and derived pnl % before ignoring a tick
     // SOL mode — positions, PnL, and balances reported in SOL instead of USD
     solMode:               u.solMode               ?? false,
+    // Priority fees for exit/close transactions
+    priorityFeeEnabled:    u.priorityFeeEnabled    ?? true,
+    priorityFeeLevel:      u.priorityFeeLevel      ?? "High",
+    priorityFeeMaxMicroLamports: u.priorityFeeMaxMicroLamports ?? 1000000,
+    priorityFeeFallbackMicroLamports: u.priorityFeeFallbackMicroLamports ?? 200000,
   },
 
   // ─── Strategy Mapping ───────────────────
